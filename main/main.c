@@ -22,6 +22,7 @@ void ble_host_task(void *param)
     nimble_port_freertos_deinit();
 }
 static void on_stack_sync(void) {
+    list_saved_bonds(); // Vypis ulozenych bondu pri startu
     start_advertising();
 }
 

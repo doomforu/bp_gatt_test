@@ -12,11 +12,17 @@
 #define TAG "GAP"
 
 static int gap_event(struct ble_gap_event *event, void *arg);
+static char *ble_addr_to_str(const ble_addr_t *addr, char *buf);
 
 void start_advertising(void) {
     struct ble_gap_adv_params adv_params;
     struct ble_hs_adv_fields fields;
     int rc;
+
+    if(ble_gap_adv_active()) {
+        ESP_LOGW(TAG, "Advertising is already active");
+        return;
+    }
 
     memset(&fields, 0, sizeof(fields));
 
@@ -71,7 +77,35 @@ int gap_init(void) {
         ESP_LOGE(TAG, "Failed to set device name; rc=%d", rc);
         return rc;
     }
+ 
     return rc;
+}
+
+static char *ble_addr_to_str(const ble_addr_t *addr, char *buf)
+{
+    snprintf(buf, BLE_ADDR_STR_LEN, "%02X:%02X:%02X:%02X:%02X:%02X",
+             addr->val[5], addr->val[4], addr->val[3],
+             addr->val[2], addr->val[1], addr->val[0]);
+    return buf;
+}
+
+void list_saved_bonds(void) {
+    int rc = 0;
+    int num_peers = 0;
+    ble_addr_t peer_id_addrs[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
+    rc = ble_store_util_bonded_peers(peer_id_addrs, &num_peers, MYNEWT_VAL(BLE_STORE_MAX_BONDS));
+    if (rc != 0) {
+        ESP_LOGE(TAG, "Failed to retrieve bonded peers; rc=%d", rc);
+        return;
+    }
+
+    ESP_LOGI(TAG, "Number of bonded peers: %d", num_peers);
+    for (int i = 0; i < num_peers; i++) {
+        char addr_str[BLE_ADDR_STR_LEN];
+        ESP_LOGI(TAG, "Bonded peer %d: %s", i + 1, ble_addr_to_str(&peer_id_addrs[i], addr_str));
+    }
+
+    
 }
 
 static int gap_event(struct ble_gap_event *event, void *arg) {
@@ -81,7 +115,7 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
         case BLE_GAP_EVENT_CONNECT:
             if (event->connect.status == 0) {
                 ble_gap_security_initiate(event->connect.conn_handle); //Zahajit parovani/sifrovani po pripojeni
-                ESP_LOGI(TAG, "Connection established; handle=%d", event->connect.conn_handle);
+                ESP_LOGI(TAG, "Connection established; handle=%d", event->connect.conn_handle);           
             } else {
                 ESP_LOGE(TAG, "Connection failed; status=%d", event->connect.status);
                 start_advertising(); // Obnovit advertising po neuspesnem pripojeni
@@ -92,6 +126,8 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
                     ESP_LOGE(TAG, "Failed to find connection handle; rc=%d", rc);
                     return rc;
                 }
+                char addr_str[BLE_ADDR_STR_LEN];
+                ESP_LOGI(TAG, "Our address: %s", ble_addr_to_str(&desc.our_id_addr, addr_str));
             }
             return rc;
 
@@ -114,10 +150,15 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
             return rc;
 
         case BLE_GAP_EVENT_ENC_CHANGE:
-            ESP_LOGI(TAG, "Encryption change; conn_handle=%d, status=%d, encrypted=%d",
-                     event->enc_change.conn_handle,
-                     event->enc_change.status,
-                     is_connection_encrypted(event->enc_change.conn_handle));
+            if(event->enc_change.status == 0) {
+                ESP_LOGI(TAG, "Encryption change; conn_handle=%d, encrypted=%d",
+                         event->enc_change.conn_handle,
+                         is_connection_encrypted(event->enc_change.conn_handle));
+            } else {
+                ESP_LOGE(TAG, "Encryption change failed, incorrect client bond; conn_handle=%d, status=%d",
+                         event->enc_change.conn_handle,
+                         event->enc_change.status);
+            }
             return rc;
 
         case BLE_GAP_EVENT_REPEAT_PAIRING: //Pri opakovanem parovani smazat stary bond
@@ -149,6 +190,36 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
                 }
             }
             return rc;
+
+        case BLE_GAP_EVENT_NOTIFY_TX:
+            ESP_LOGI(TAG, "Notification transmitted; conn_handle=%d, attr_handle=%d, status=%d",
+                     event->notify_tx.conn_handle,
+                     event->notify_tx.attr_handle,
+                     event->notify_tx.status);
+            return rc;
+
+        case BLE_GAP_EVENT_PARING_COMPLETE:
+            if (event->pairing_complete.status == 0) {
+                ESP_LOGI(TAG, "Pairing complete; conn_handle=%d, encrypted=%d",
+                         event->pairing_complete.conn_handle,
+                         is_connection_encrypted(event->pairing_complete.conn_handle));
+            } else {
+                ESP_LOGE(TAG, "Pairing failed; conn_handle=%d, status=%d",
+                         event->pairing_complete.conn_handle,
+                         event->pairing_complete.status);
+            }
+            return rc;
+
+        case BLE_GAP_EVENT_LINK_ESTAB:
+            ESP_LOGI(TAG, "Link established; conn_handle=%d, status=%d",
+                     event->link_estab.conn_handle,
+                     event->link_estab.status);
+            return rc;
+
+        case BLE_GAP_EVENT_CONN_UPDATE_REQ:
+            ESP_LOGI(TAG, "Connection update request; conn_handle=%d",
+                     event->conn_update_req.conn_handle);
+            return rc;    
 
         default:
             ESP_LOGI(TAG, "Unhandled GAP event: %d", event->type);
