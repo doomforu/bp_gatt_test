@@ -23,7 +23,7 @@ void ble_host_task(void *param)
 }
 static void on_stack_sync(void) {
     list_saved_bonds(); // Vypis ulozenych bondu pri startu
-    start_advertising();
+    adv_status_update(); // Spustit advertising po inicializaci stacku
 }
 
 static void rssi_notify_task(void *arg) {
