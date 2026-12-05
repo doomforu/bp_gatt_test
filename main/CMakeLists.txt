@@ -1,8 +1,11 @@
 set(srcs "main.c"
         "gatt.c"
         "gap.c"
+        "button.c"
+        "ctrl.c"
+        
 )
 
-idf_component_register(SRCS "${srcs}"
+idf_component_register(SRCS  "${srcs}"
                     INCLUDE_DIRS "."
-                    REQUIRES bt nvs_flash)
+                    REQUIRES bt nvs_flash esp_driver_gpio)

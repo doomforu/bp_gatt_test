@@ -6,7 +6,8 @@
 #include "nimble/nimble_port_freertos.h"
 #include "gatt.h"
 #include "gap.h"
-
+#include "ctrl.h"
+#include "button.h"
 
 
 #define TAG "BP_GATT_Server"
@@ -23,7 +24,7 @@ void ble_host_task(void *param)
 }
 static void on_stack_sync(void) {
     list_saved_bonds(); // Vypis ulozenych bondu pri startu
-    adv_status_update(); // Spustit advertising po inicializaci stacku
+    ctrl_post(CTRL_EVT_ADV_UPDATE); // Odeslat zpravu do fronty pro aktualizaci advertisingu
 }
 
 static void rssi_notify_task(void *arg) {
@@ -60,6 +61,9 @@ void app_main(void)
       ret = nvs_flash_init();
     }
     ESP_ERROR_CHECK(ret);
+    //inicializace front
+    ctrl_init(); 
+    button_init();
 
     ret= nimble_port_init();
     if (ret != ESP_OK) {
