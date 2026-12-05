@@ -6,13 +6,15 @@
 #include "nimble/nimble_port_freertos.h"
 #include "gatt.h"
 #include "gap.h"
-
+#include "ctrl.h"
+#include "button.h"
 
 
 #define TAG "BP_GATT_Server"
 
 static void on_stack_sync(void);
 static void ble_hs_cfg_init(void);
+static void on_stack_reset(int reason);
 void ble_store_config_init(void);
 
 void ble_host_task(void *param)
@@ -23,7 +25,10 @@ void ble_host_task(void *param)
 }
 static void on_stack_sync(void) {
     list_saved_bonds(); // Vypis ulozenych bondu pri startu
-    start_advertising();
+    ctrl_post(CTRL_EVT_ADV_UPDATE); // Odeslat zpravu do fronty pro aktualizaci advertisingu
+}
+static void on_stack_reset(int reason) {
+    ESP_LOGI(TAG, "NimBLE stack reset, reset reason: %d", reason);
 }
 
 static void rssi_notify_task(void *arg) {
@@ -34,7 +39,7 @@ static void rssi_notify_task(void *arg) {
 }
 
 static void ble_hs_cfg_init(void) {
-    ble_hs_cfg.reset_cb = NULL;
+    ble_hs_cfg.reset_cb = on_stack_reset;
     ble_hs_cfg.sync_cb = on_stack_sync;
 
     // Nastaveni BLE Security Manager konfigurace
@@ -60,21 +65,24 @@ void app_main(void)
       ret = nvs_flash_init();
     }
     ESP_ERROR_CHECK(ret);
+    //inicializace front
+    ctrl_init(); 
+    button_init();
 
     ret= nimble_port_init();
     if (ret != ESP_OK) {
-        ESP_LOGE("NimBLE", "Failed to initialize NimBLE stack: %d", ret);
+        ESP_LOGE(TAG, "Failed to initialize NimBLE stack: %d", ret);
         return;
     }
     rc = gap_init();
     if (rc != 0) {
-        ESP_LOGE("GAP", "Failed to initialize GAP: %d", rc);
+        ESP_LOGE(TAG, "Failed to initialize GAP: %d", rc);
         return;
     }
 
     rc = gatt_svr_init();
     if (rc != 0) {
-        ESP_LOGE("GATT", "Failed to initialize GATT server: %d", rc);
+        ESP_LOGE(TAG, "Failed to initialize GATT server: %d", rc);
         return;
     }
 
@@ -83,7 +91,7 @@ void app_main(void)
     nimble_port_freertos_init(ble_host_task);
     rc = xTaskCreate(rssi_notify_task, "rssi_notify", 2048, NULL, 10, NULL); // Spustit task pro odesilani RSSI notifikaci
     if (rc != pdPASS) {
-        ESP_LOGE("GATT", "Failed to create RSSI notify task");
+        ESP_LOGE(TAG, "Failed to create RSSI notify task");
         return;
     }
 

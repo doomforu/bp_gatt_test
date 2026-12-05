@@ -8,21 +8,78 @@
 #include "gatt.h"
 #include "gap.h"
 #include "esp_random.h"
+#include "ctrl.h"
 
 #define TAG "GAP"
+#define DEVICE_NAME "BP_GATT_Server"
+#define BLE_ADDR_STR_LEN 18
+
+typedef enum{
+    ADV_MODE_OFF,
+    ADV_MODE_UNDIRECTED,
+    ADV_MODE_FILTERED,
+} adv_mode_t;
 
 static int gap_event(struct ble_gap_event *event, void *arg);
 static char *ble_addr_to_str(const ble_addr_t *addr, char *buf);
+static adv_mode_t adv_sel_mode(ble_addr_t *target_addr, int *num_peers);
+static void start_advertising(adv_mode_t mode, const ble_addr_t *target_addr, int num_peers);
 
-void start_advertising(void) {
+static bool pairing_enabled = false;
+static uint16_t cur_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+
+void gap_set_pairing(bool val)
+{
+    pairing_enabled = val;
+    adv_status_update();
+}
+
+void adv_status_update(void) {
+    int num_peers = 0;
+    ble_addr_t target_addr[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
+    if(ble_gap_adv_active()) {
+        ble_gap_adv_stop();
+        ESP_LOGI(TAG, "Advertising stopped");
+    }
+
+    adv_mode_t mode = adv_sel_mode(target_addr, &num_peers);
+    if(mode != ADV_MODE_OFF) {
+        start_advertising(mode, target_addr, num_peers);
+    }
+    else {
+        ESP_LOGI(TAG, "No advertising started");
+        return;
+    }
+    ESP_LOGI(TAG, "Advertising started in mode: %s", mode == ADV_MODE_UNDIRECTED ? "UNDIRECTED" : "FILTERED");
+    return;
+}
+
+static adv_mode_t adv_sel_mode(ble_addr_t *target_addr, int *num_peers) {
+    int rc = 0;
+    if(cur_conn_handle != BLE_HS_CONN_HANDLE_NONE) {
+        ESP_LOGI(TAG, "Connection active, advertising will not be started");
+        return ADV_MODE_OFF;
+    }
+    rc = ble_store_util_bonded_peers(target_addr, num_peers, MYNEWT_VAL(BLE_STORE_MAX_BONDS));
+    if (rc != 0) {
+        ESP_LOGE(TAG, "Failed to retrieve bonded peers; rc=%d", rc);
+        return ADV_MODE_OFF;
+    }
+    if (pairing_enabled || *num_peers == 0) {
+        ESP_LOGI(TAG, "Undirected advertising; %s", pairing_enabled ? "pairing enabled" : "no bonds");
+        return ADV_MODE_UNDIRECTED;
+       
+    } else {
+        ESP_LOGI(TAG, "Bonded peers exist, advertising will be filtered");
+        return ADV_MODE_FILTERED;
+    }
+}
+
+static void start_advertising(adv_mode_t mode, const ble_addr_t *target_addr, int num_peers) {
     struct ble_gap_adv_params adv_params;
     struct ble_hs_adv_fields fields;
     int rc;
-
-    if(ble_gap_adv_active()) {
-        ESP_LOGW(TAG, "Advertising is already active");
-        return;
-    }
+    
 
     memset(&fields, 0, sizeof(fields));
 
@@ -30,12 +87,15 @@ void start_advertising(void) {
         BLE obecny discoverable rezim
         BLE only
      */
-    fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
+    fields.flags = BLE_HS_ADV_F_BREDR_UNSUP;
+    if(mode == ADV_MODE_UNDIRECTED) {
+        fields.flags |= BLE_HS_ADV_F_DISC_GEN;
+    }
 
     // Nastaveni jmena pro advertising a uvedeni tx power level do advertising dat.
     fields.tx_pwr_lvl_is_present = 1;
     fields.tx_pwr_lvl = BLE_HS_ADV_TX_PWR_LVL_AUTO;
-    fields.name = (uint8_t *)"BP_GATT_Server";
+    fields.name = (uint8_t *)DEVICE_NAME;
     fields.name_len = strlen((char *)fields.name);
     fields.name_is_complete = 1;
 
@@ -47,8 +107,26 @@ void start_advertising(void) {
 
     //Zapnuti advertisingu
     memset(&adv_params, 0, sizeof(adv_params));
-    adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;
-    adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;
+
+    switch(mode){
+        case ADV_MODE_UNDIRECTED:
+            adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;
+            adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;
+            break;
+        case ADV_MODE_FILTERED:
+            rc = ble_gap_wl_set(target_addr, (uint8_t)num_peers);
+            if (rc != 0) {
+                ESP_LOGE(TAG, "Error setting whitelist; rc=%d", rc);
+                return;
+            }
+            adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;
+            adv_params.filter_policy = BLE_HCI_ADV_FILT_BOTH;
+            adv_params.disc_mode = BLE_GAP_DISC_MODE_NON;
+            break;
+        default:
+            ESP_LOGE(TAG, "Invalid advertising mode");
+            return;
+    }
 
     rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
                            &adv_params, gap_event, NULL);
@@ -72,7 +150,7 @@ int gap_init(void) {
     int rc = 0;
     ble_svc_gap_init();
     
-    rc = ble_svc_gap_device_name_set("BP_GATT_Server");
+    rc = ble_svc_gap_device_name_set(DEVICE_NAME);
     if (rc != 0) {
         ESP_LOGE(TAG, "Failed to set device name; rc=%d", rc);
         return rc;
@@ -114,27 +192,27 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
     switch (event->type) {
         case BLE_GAP_EVENT_CONNECT:
             if (event->connect.status == 0) {
+                cur_conn_handle = event->connect.conn_handle;
                 ble_gap_security_initiate(event->connect.conn_handle); //Zahajit parovani/sifrovani po pripojeni
-                ESP_LOGI(TAG, "Connection established; handle=%d", event->connect.conn_handle);           
-            } else {
-                ESP_LOGE(TAG, "Connection failed; status=%d", event->connect.status);
-                start_advertising(); // Obnovit advertising po neuspesnem pripojeni
-            }
-            if(event->connect.status == 0) {
+                ESP_LOGI(TAG, "Connection established; handle=%d", event->connect.conn_handle); 
                 rc = ble_gap_conn_find(event->connect.conn_handle, &desc);
                 if (rc != 0) {
                     ESP_LOGE(TAG, "Failed to find connection handle; rc=%d", rc);
                     return rc;
                 }
                 char addr_str[BLE_ADDR_STR_LEN];
-                ESP_LOGI(TAG, "Our address: %s", ble_addr_to_str(&desc.our_id_addr, addr_str));
+                ESP_LOGI(TAG, "Our address: %s", ble_addr_to_str(&desc.our_id_addr, addr_str));          
+            } else {
+                ESP_LOGE(TAG, "Connection failed; status=%d", event->connect.status);
+                ctrl_post(CTRL_EVT_ADV_UPDATE); // Obnovit advertising po neuspesnem pripojeni
             }
-            return rc;
+            return rc;       
 
         case BLE_GAP_EVENT_DISCONNECT:
+            cur_conn_handle = BLE_HS_CONN_HANDLE_NONE;
             ESP_LOGI(TAG, "Disconnected; reason=%d", event->disconnect.reason);
             reset_rssi_subscription(); // Resetovat stav notifikace RSSI
-            start_advertising(); // Obnovit advertising po odpojeni
+            ctrl_post(CTRL_EVT_ADV_UPDATE); // Obnovit advertising po odpojeni
             return rc;
 
         case BLE_GAP_EVENT_SUBSCRIBE:
@@ -178,6 +256,10 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
             return rc;
 
         case BLE_GAP_EVENT_PASSKEY_ACTION: //Vygenerovat a zobrazit passkey
+            if(!pairing_enabled) {
+                ESP_LOGW(TAG, "Passkey action received while pairing is disabled; conn_handle=%d", event->passkey.conn_handle);
+                return rc;
+            }
             if(event->passkey.params.action == BLE_SM_IOACT_DISP) {
                 struct ble_sm_io pk = {0};
                 pk.action = event->passkey.params.action;
@@ -203,6 +285,7 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
                 ESP_LOGI(TAG, "Pairing complete; conn_handle=%d, encrypted=%d",
                          event->pairing_complete.conn_handle,
                          is_connection_encrypted(event->pairing_complete.conn_handle));
+                         ctrl_post(CTRL_EVT_PAIRING_DONE); // Odeslat udalost o uspesnem parovani
             } else {
                 ESP_LOGE(TAG, "Pairing failed; conn_handle=%d, status=%d",
                          event->pairing_complete.conn_handle,
@@ -220,6 +303,15 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
             ESP_LOGI(TAG, "Connection update request; conn_handle=%d",
                      event->conn_update_req.conn_handle);
             return rc;    
+
+        case BLE_GAP_EVENT_DATA_LEN_CHG:
+            ESP_LOGI(TAG, "Data length change; conn_handle=%d, max_tx_octets=%d, max_tx_time=%d, max_rx_octets=%d, max_rx_time=%d",
+                     event->data_len_chg.conn_handle,
+                     event->data_len_chg.max_tx_octets,
+                     event->data_len_chg.max_tx_time,
+                     event->data_len_chg.max_rx_octets,
+                     event->data_len_chg.max_rx_time);
+            return rc;
 
         default:
             ESP_LOGI(TAG, "Unhandled GAP event: %d", event->type);
