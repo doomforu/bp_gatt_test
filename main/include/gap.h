@@ -1,5 +1,4 @@
-
-#define BLE_ADDR_STR_LEN 18
+#pragma once
 
 void adv_status_update(void);
 bool is_connection_encrypted(uint16_t conn_handle);

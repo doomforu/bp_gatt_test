@@ -10,7 +10,6 @@ typedef enum {
 
 typedef struct {
     ctrl_msg_type_t type;
-    int arg;                 // rezerva (napr. conn_handle)
 } ctrl_msg_t;
 
 void ctrl_init(void);

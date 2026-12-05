@@ -11,6 +11,8 @@
 #include "ctrl.h"
 
 #define TAG "GAP"
+#define DEVICE_NAME "BP_GATT_Server"
+#define BLE_ADDR_STR_LEN 18
 
 typedef enum{
     ADV_MODE_OFF,
@@ -32,7 +34,7 @@ void gap_set_pairing(bool val)
     adv_status_update();
 }
 
-void adv_status_update() {
+void adv_status_update(void) {
     int num_peers = 0;
     ble_addr_t target_addr[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
     if(ble_gap_adv_active()) {
@@ -44,7 +46,7 @@ void adv_status_update() {
     if(mode != ADV_MODE_OFF) {
         start_advertising(mode, target_addr, num_peers);
     }
-    if(mode == ADV_MODE_OFF) {
+    else {
         ESP_LOGI(TAG, "No advertising started");
         return;
     }
@@ -93,7 +95,7 @@ static void start_advertising(adv_mode_t mode, const ble_addr_t *target_addr, in
     // Nastaveni jmena pro advertising a uvedeni tx power level do advertising dat.
     fields.tx_pwr_lvl_is_present = 1;
     fields.tx_pwr_lvl = BLE_HS_ADV_TX_PWR_LVL_AUTO;
-    fields.name = (uint8_t *)"BP_GATT_Server";
+    fields.name = (uint8_t *)DEVICE_NAME;
     fields.name_len = strlen((char *)fields.name);
     fields.name_is_complete = 1;
 
@@ -148,7 +150,7 @@ int gap_init(void) {
     int rc = 0;
     ble_svc_gap_init();
     
-    rc = ble_svc_gap_device_name_set("BP_GATT_Server");
+    rc = ble_svc_gap_device_name_set(DEVICE_NAME);
     if (rc != 0) {
         ESP_LOGE(TAG, "Failed to set device name; rc=%d", rc);
         return rc;
@@ -192,19 +194,17 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
             if (event->connect.status == 0) {
                 cur_conn_handle = event->connect.conn_handle;
                 ble_gap_security_initiate(event->connect.conn_handle); //Zahajit parovani/sifrovani po pripojeni
-                ESP_LOGI(TAG, "Connection established; handle=%d", event->connect.conn_handle);           
-            } else {
-                ESP_LOGE(TAG, "Connection failed; status=%d", event->connect.status);
-                ctrl_post(CTRL_EVT_ADV_UPDATE); // Obnovit advertising po neuspesnem pripojeni
-            }
-            if(event->connect.status == 0) {
+                ESP_LOGI(TAG, "Connection established; handle=%d", event->connect.conn_handle); 
                 rc = ble_gap_conn_find(event->connect.conn_handle, &desc);
                 if (rc != 0) {
                     ESP_LOGE(TAG, "Failed to find connection handle; rc=%d", rc);
                     return rc;
                 }
                 char addr_str[BLE_ADDR_STR_LEN];
-                ESP_LOGI(TAG, "Our address: %s", ble_addr_to_str(&desc.our_id_addr, addr_str));
+                ESP_LOGI(TAG, "Our address: %s", ble_addr_to_str(&desc.our_id_addr, addr_str));          
+            } else {
+                ESP_LOGE(TAG, "Connection failed; status=%d", event->connect.status);
+                ctrl_post(CTRL_EVT_ADV_UPDATE); // Obnovit advertising po neuspesnem pripojeni
             }
             return rc;       
 

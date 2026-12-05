@@ -6,6 +6,7 @@
 #include "host/ble_gatt.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
+#include "esp_log.h"
 #include "gatt.h"
 #include "gap.h"
 
@@ -20,7 +21,6 @@ static const ble_uuid128_t rssi_svc_uuid =
 static const ble_uuid128_t rssi_char_uuid =
     BLE_UUID128_INIT(0x6c, 0x25, 0xe3, 0x1b, 0x1d, 0xd8, 0x4f, 0x02, 0xb1, 0x64, 0xd2, 0xdb, 0x31, 0xc6, 0x9c, 0x83);
 static uint16_t rssi_char_val_handle;
-//static int8_t rssi_chr_value =0;                          // Buffer pro uchovani RSSI hodnoty
 static uint16_t rssi_chr_conn_handle = BLE_HS_CONN_HANDLE_NONE; // Handle pro pripojeni, ktery bude drzet aktualni spojeni
 static bool rssi_chr_notify_enabled = false;                    // Flag pro indikaci, zda je notifikace povolena
 
@@ -111,11 +111,6 @@ void gatt_subscribe_cb(struct ble_gap_event *event)
 
 void send_rssi_notification(void)
 {
-    if (rssi_chr_notify_enabled && rssi_chr_conn_handle == BLE_HS_CONN_HANDLE_NONE)
-        {
-            ESP_LOGW(TAG, "No active connection for RSSI notification");
-            return;
-        }
     //Vyzadovat sifrovani pro posilani notifikaci
     if (rssi_chr_notify_enabled && is_connection_encrypted(rssi_chr_conn_handle))
     {

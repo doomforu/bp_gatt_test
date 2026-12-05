@@ -1,3 +1,4 @@
+#pragma once
 #include "host/ble_gap.h"
 
 int gatt_svr_init(void);
