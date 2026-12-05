@@ -6,6 +6,8 @@
 #include "host/ble_gatt.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
+#include "gatt.h"
+#include "gap.h"
 
 #define TAG "GATT"
 
@@ -31,7 +33,8 @@ static const struct ble_gatt_svc_def gatt_svr_svcs[] = {
                                                            // Charakteristika RSSI
                                                            .uuid = &rssi_char_uuid.u,
                                                            .access_cb = rssi_char_access_cb,                     // Callback
-                                                           .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY, // Cteni a notifikace
+                                                           .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY
+                                                            | BLE_GATT_CHR_F_READ_ENC, // Cteni a notifikace
                                                            .val_handle = &rssi_char_val_handle,
                                                        },
                                                        {
@@ -108,13 +111,15 @@ void gatt_subscribe_cb(struct ble_gap_event *event)
 
 void send_rssi_notification(void)
 {
-    if (rssi_chr_notify_enabled)
-    {
-        if (rssi_chr_conn_handle == BLE_HS_CONN_HANDLE_NONE)
+    if (rssi_chr_notify_enabled && rssi_chr_conn_handle == BLE_HS_CONN_HANDLE_NONE)
         {
             ESP_LOGW(TAG, "No active connection for RSSI notification");
             return;
         }
+    //Vyzadovat sifrovani pro posilani notifikaci
+    if (rssi_chr_notify_enabled && is_connection_encrypted(rssi_chr_conn_handle))
+    {
+        
         int8_t rssi_dbm;
         int rc = ble_gap_conn_rssi(rssi_chr_conn_handle, &rssi_dbm);
         if (rc != 0)
