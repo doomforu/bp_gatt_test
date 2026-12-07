@@ -24,8 +24,8 @@ void ble_host_task(void *param)
     nimble_port_freertos_deinit();
 }
 static void on_stack_sync(void) {
-    list_saved_bonds(); // Vypis ulozenych bondu pri startu
-    ctrl_post(CTRL_EVT_ADV_UPDATE); // Odeslat zpravu do fronty pro aktualizaci advertisingu
+    list_saved_bonds();
+    ctrl_post(CTRL_EVT_ADV_UPDATE);
 }
 static void on_stack_reset(int reason) {
     ESP_LOGI(TAG, "NimBLE stack reset, reset reason: %d", reason);
@@ -33,8 +33,8 @@ static void on_stack_reset(int reason) {
 
 static void rssi_notify_task(void *arg) {
     while (1) {
-        vTaskDelay(pdMS_TO_TICKS(1000)); // Odeslat notifikaci kazdou sekundu
-        send_rssi_notification(); // Odeslat notifikaci pro pripojene spojeni
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        send_rssi_notification();
     }
 }
 

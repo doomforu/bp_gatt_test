@@ -83,10 +83,6 @@ static void start_advertising(adv_mode_t mode, const ble_addr_t *target_addr, in
 
     memset(&fields, 0, sizeof(fields));
 
-    /* Nastaveni priznaku pro advertising:
-        BLE obecny discoverable rezim
-        BLE only
-     */
     fields.flags = BLE_HS_ADV_F_BREDR_UNSUP;
     if(mode == ADV_MODE_UNDIRECTED) {
         fields.flags |= BLE_HS_ADV_F_DISC_GEN;

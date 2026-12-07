@@ -5,15 +5,15 @@
 #include "ctrl.h"
 #include "button.h"
 
-#define TAG            "BTN"
-#define BTN_GPIO       GPIO_NUM_0 // tlacitko BOOT, aktivni v nule
-#define DEBOUNCE_MS    30
-#define LONG_PRESS_MS  3000
+#define TAG "BTN"
+#define BTN_GPIO GPIO_NUM_0 // tlacitko BOOT, aktivni v nule
+#define DEBOUNCE_MS 30
+#define LONG_PRESS_MS 3000
 
 static QueueHandle_t btn_queue;
 
 static void IRAM_ATTR btn_isr_handler(void *arg)
-{//dle generic_gpio example
+{
     int level = gpio_get_level(BTN_GPIO);
     xQueueSendFromISR(btn_queue, &level, NULL);
 }
